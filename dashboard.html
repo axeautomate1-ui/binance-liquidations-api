@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binance liquidations dashboard</title>
+<style>
+body{margin:0;padding:20px;background:#101413;color:#E8ECEA;font:15px/1.5 system-ui,sans-serif}
+#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.c{border:1px solid #2A322F;border-radius:10px;padding:14px;min-width:0}
+h1{font-size:20px}h2{font-size:17px;margin:0 0 8px}a{color:#7CC8A6}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}td,th{text-align:right;padding:3px 0}td:first-child,th:first-child{text-align:left}
+svg{width:100%;height:90px;display:block;margin:8px 0}.l{color:#E5695E;fill:#E5695E}.s{color:#5FBF92;fill:#5FBF92}
+</style>
+</head>
+<body>
+<h1>Binance futures liquidations</h1>
+<p>Add your own contracts to the address: <code>?s=BTCUSDT,ETHUSDT,DOGEUSDT</code></p>
+<div id="grid"></div>
+<p>Data: <a href="https://perpguard.com/binance-liquidations-api">PerpGuard</a>, free, no key. Refreshed every minute.</p>
+<script>
+const symbols = (new URLSearchParams(location.search).get("s") || "BTCUSDT,ETHUSDT,SOLUSDT").toUpperCase().split(",").filter(x => /^[A-Z0-9]{2,24}$/.test(x)).slice(0, 12);
+const usd = v => v >= 1e6 ? "$" + (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? "$" + (v / 1e3).toFixed(1) + "K" : "$" + v.toFixed(0);
+const grid = document.getElementById("grid");
+const cards = symbols.map(s => { const c = document.createElement("div"); c.className = "c"; c.textContent = s + "…"; grid.append(c); return c; });
+function bars(h) {
+  const max = Math.max(1, ...h.map(x => x.long + x.short)), w = 480 / Math.max(h.length, 1);
+  return `<svg viewBox="0 0 480 90" preserveAspectRatio="none">` + h.map((x, i) => {
+    const l = 88 * x.long / max, s = 88 * x.short / max;
+    return `<rect class="l" x="${i * w}" y="${90 - l}" width="${w - 1}" height="${l}"/><rect class="s" x="${i * w}" y="${90 - l - s}" width="${w - 1}" height="${s}"/>`;
+  }).join("") + "</svg>";
+}
+async function load(s, c) {
+  try {
+    const r = await fetch("https://perpguard.com/api/binance/liquidations/" + s);
+    if (!r.ok) { c.textContent = s + (r.status === 404 ? ": unknown contract" : ": unavailable, retrying"); return; }
+    const d = await r.json();
+    c.innerHTML = `<h2><a href="${d.page}">${d.symbol}</a></h2><table><tr><th></th><th class="l">Longs</th><th class="s">Shorts</th></tr>` +
+      ["1h", "4h", "24h"].map(k => `<tr><td>${k}</td><td>${usd(d.windows[k].long)}</td><td>${usd(d.windows[k].short)}</td></tr>`).join("") + "</table>" + bars(d.hourly_48h) +
+      (d.largest_24h[0] ? `Largest today: ${usd(d.largest_24h[0].value)} ${d.largest_24h[0].side} at ${d.largest_24h[0].price}` : "");
+  } catch { if (c.childElementCount === 0) c.textContent = s + ": unavailable, retrying"; }
+}
+const refresh = () => symbols.forEach((s, i) => load(s, cards[i]));
+refresh(); setInterval(refresh, 60000);
+</script>
+</body>
+</html>
